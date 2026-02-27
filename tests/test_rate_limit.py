@@ -86,3 +86,17 @@ class TestRateLimiter:
             limiter.check("user-1")
 
         assert "100" in exc_info.value.detail
+
+    def test_prunes_stale_uids(self):
+        limiter = RateLimiter(
+            max_requests=1,
+            window_seconds=1,
+            prune_interval_seconds=1,
+        )
+        limiter.check("user-stale")
+        time.sleep(1.1)
+
+        # Trigger a prune pass from another request.
+        limiter.check("user-fresh")
+
+        assert "user-stale" not in limiter._requests

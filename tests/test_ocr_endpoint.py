@@ -116,6 +116,42 @@ class TestOcrEndpoint:
         assert response.status_code == 422
         assert "Empty" in response.json()["detail"]
 
+    def test_image_too_large(self, client):
+        """Payloads over MAX_IMAGE_SIZE_BYTES are rejected with 422."""
+        from app.config import settings
+
+        original_max = settings.max_image_size_bytes
+        settings.max_image_size_bytes = 200
+        try:
+            image_bytes = _create_test_image_bytes(width=128, height=128, fmt="PNG")
+            response = client.post(
+                "/ocr",
+                files={"image": ("big.png", image_bytes, "image/png")},
+            )
+        finally:
+            settings.max_image_size_bytes = original_max
+
+        assert response.status_code == 422
+        assert "too large" in response.json()["detail"].lower()
+
+    def test_image_dimensions_too_large(self, client):
+        """Decoded images over MAX_IMAGE_PIXELS are rejected with 422."""
+        from app.config import settings
+
+        original_max_pixels = settings.max_image_pixels
+        settings.max_image_pixels = 1000
+        try:
+            image_bytes = _create_test_image_bytes(width=50, height=50, fmt="JPEG")
+            response = client.post(
+                "/ocr",
+                files={"image": ("large-dims.jpg", image_bytes, "image/jpeg")},
+            )
+        finally:
+            settings.max_image_pixels = original_max_pixels
+
+        assert response.status_code == 422
+        assert "dimensions" in response.json()["detail"].lower()
+
     def test_corrupt_image(self, client):
         """Corrupt image data returns 422."""
         # Override process_page mock — we need the real image decode to fail

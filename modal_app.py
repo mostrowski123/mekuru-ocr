@@ -27,9 +27,10 @@ image = (
         index_url="https://download.pytorch.org/whl/cu126",
     )
     .pip_install(
-        "fastapi==0.115.6",
+        "fastapi==0.121.2",
         "uvicorn[standard]==0.34.0",
-        "python-multipart==0.0.20",
+        "starlette==0.49.1",
+        "python-multipart==0.0.22",
         "manga-ocr==0.1.13",
         "firebase-admin==6.6.0",
         "Pillow>=10.0.0",

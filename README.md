@@ -99,6 +99,7 @@ Environment variables:
 | `RATE_LIMIT_PER_UID` | `100` | Max requests per user per window |
 | `RATE_LIMIT_WINDOW_SECONDS` | `86400` | Rate limit window (default: 24h) |
 | `MAX_IMAGE_SIZE_BYTES` | `10485760` | Max upload size (default: 10 MB) |
+| `MAX_IMAGE_PIXELS` | `25000000` | Max decoded image area (default: 25 MP) |
 | `HOST` | `0.0.0.0` | Server bind host |
 | `PORT` | `8000` | Server bind port |
 

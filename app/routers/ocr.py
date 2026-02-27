@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import io
 import logging
+import warnings
 
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
 from PIL import Image
@@ -18,6 +20,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 ALLOWED_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
+READ_CHUNK_SIZE = 1024 * 1024
+
+# Enforce a safe global pixel budget for decoded images.
+Image.MAX_IMAGE_PIXELS = settings.max_image_pixels
 
 
 @router.post(
@@ -57,8 +63,31 @@ async def ocr_page(
             detail=f"Unsupported image type: {image.content_type}. Use JPEG, PNG, or WebP.",
         )
 
-    # Read and validate image size
-    contents = await image.read()
+    # Read and validate image size without loading the entire body at once.
+    chunks = bytearray()
+    while True:
+        chunk = await image.read(READ_CHUNK_SIZE)
+        if not chunk:
+            break
+        chunks.extend(chunk)
+        if len(chunks) > settings.max_image_size_bytes:
+            max_mb = settings.max_image_size_bytes / (1024 * 1024)
+            logger.warning(
+                "OCR 422 image too large: uid=%s filename=%s content_type=%s size>%d limit=%d",
+                uid,
+                image.filename,
+                image.content_type,
+                len(chunks),
+                settings.max_image_size_bytes,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"Image too large. Maximum size is {max_mb:.0f} MB.",
+            )
+
+    contents = bytes(chunks)
+    await image.close()
+
     if len(contents) == 0:
         logger.warning(
             "OCR 422 empty image: uid=%s filename=%s content_type=%s",
@@ -70,26 +99,40 @@ async def ocr_page(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="Empty image file.",
         )
-    if len(contents) > settings.max_image_size_bytes:
-        max_mb = settings.max_image_size_bytes / (1024 * 1024)
+    # Decode image
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            pil_image = Image.open(io.BytesIO(contents))
+            width, height = pil_image.size
+            if width * height > settings.max_image_pixels:
+                logger.warning(
+                    "OCR 422 image dimensions too large: uid=%s filename=%s dims=%dx%d max_pixels=%d",
+                    uid,
+                    image.filename,
+                    width,
+                    height,
+                    settings.max_image_pixels,
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail="Image dimensions are too large to process safely.",
+                )
+            pil_image = pil_image.convert("RGB")
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning):
         logger.warning(
-            "OCR 422 image too large: uid=%s filename=%s content_type=%s size=%d limit=%d",
+            "OCR 422 decompression bomb: uid=%s filename=%s content_type=%s size=%d",
             uid,
             image.filename,
             image.content_type,
             len(contents),
-            settings.max_image_size_bytes,
         )
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Image too large. Maximum size is {max_mb:.0f} MB.",
+            detail="Image dimensions are too large to process safely.",
         )
-
-    # Decode image
-    try:
-        import io
-
-        pil_image = Image.open(io.BytesIO(contents)).convert("RGB")
+    except HTTPException:
+        raise
     except Exception:
         logger.exception(
             "OCR 422 decode failure: uid=%s filename=%s content_type=%s size=%d",

@@ -20,14 +20,18 @@ class RateLimiter:
         self,
         max_requests: int | None = None,
         window_seconds: int | None = None,
+        prune_interval_seconds: int = 60,
     ) -> None:
         self.max_requests = max_requests or settings.rate_limit_per_uid
         self.window_seconds = window_seconds or settings.rate_limit_window_seconds
+        self.prune_interval_seconds = max(1, prune_interval_seconds)
         self._requests: dict[str, list[float]] = {}
+        self._last_prune_at = time.time()
 
     def check(self, uid: str) -> None:
         """Check if the UID is within rate limits. Raises 429 if exceeded."""
         now = time.time()
+        self._prune_stale_uids_if_needed(now)
         cutoff = now - self.window_seconds
 
         # Get existing timestamps and prune expired ones
@@ -46,6 +50,21 @@ class RateLimiter:
         # Record this request
         timestamps.append(now)
         self._requests[uid] = timestamps
+
+    def _prune_stale_uids_if_needed(self, now: float) -> None:
+        if now - self._last_prune_at < self.prune_interval_seconds:
+            return
+
+        cutoff = now - self.window_seconds
+        stale_uids = [
+            uid
+            for uid, timestamps in self._requests.items()
+            if not any(ts > cutoff for ts in timestamps)
+        ]
+        for stale_uid in stale_uids:
+            self._requests.pop(stale_uid, None)
+
+        self._last_prune_at = now
 
     def get_remaining(self, uid: str) -> int:
         """Get the number of remaining requests for a UID."""

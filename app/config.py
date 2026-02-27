@@ -26,6 +26,9 @@ class Settings:
         os.getenv("MAX_IMAGE_SIZE_BYTES", str(10 * 1024 * 1024))
     )
 
+    # Max decoded image area (25 MP) to guard against decompression bombs.
+    max_image_pixels: int = int(os.getenv("MAX_IMAGE_PIXELS", str(25_000_000)))
+
     # comic-text-detector model path
     comic_text_detector_model_path: str = os.getenv(
         "COMIC_TEXT_DETECTOR_MODEL_PATH", "/models/comictextdetector.pt"
