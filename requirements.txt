@@ -1,7 +1,7 @@
 # Web framework
 fastapi==0.115.6
 uvicorn[standard]==0.34.0
-python-multipart==0.0.20
+python-multipart==0.0.22
 
 # ML models
 manga-ocr==0.1.13
