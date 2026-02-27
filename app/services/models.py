@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import torch
@@ -15,6 +17,54 @@ if TYPE_CHECKING:
     from manga_ocr import MangaOcr
 
 logger = logging.getLogger(__name__)
+
+
+def _ensure_tie_word_embeddings_disabled(config_path: Path) -> None:
+    """Patch HF config to avoid benign tied-weights warnings from this checkpoint."""
+    if not config_path.exists():
+        return
+
+    try:
+        config = json.loads(config_path.read_text(encoding="utf-8"))
+    except Exception:
+        logger.warning("Failed to read manga-ocr config at %s", config_path)
+        return
+
+    if config.get("tie_word_embeddings") is False:
+        return
+
+    config["tie_word_embeddings"] = False
+    try:
+        config_path.write_text(
+            json.dumps(config, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        logger.info("Updated manga-ocr config: tie_word_embeddings=False (%s)", config_path)
+    except Exception:
+        logger.warning("Failed to update manga-ocr config at %s", config_path)
+
+
+def _resolve_manga_ocr_model_ref(model_ref: str) -> str:
+    """Resolve model ref to a local path and patch config when possible."""
+    # Local paths can be patched directly.
+    if os.path.isdir(model_ref):
+        _ensure_tie_word_embeddings_disabled(Path(model_ref) / "config.json")
+        return model_ref
+
+    try:
+        from huggingface_hub import snapshot_download
+    except Exception:
+        # Fallback to the original ref if hub tooling isn't available.
+        return model_ref
+
+    try:
+        local_model_dir = snapshot_download(repo_id=model_ref)
+    except Exception:
+        logger.warning("Failed to resolve manga-ocr model %s via snapshot_download.", model_ref)
+        return model_ref
+
+    _ensure_tie_word_embeddings_disabled(Path(local_model_dir) / "config.json")
+    return local_model_dir
 
 
 class ModelHolder:
@@ -64,8 +114,13 @@ class ModelHolder:
         logger.info("Loading manga-ocr...")
         from manga_ocr import MangaOcr
 
-        self.ocr = MangaOcr(pretrained_model_name_or_path=settings.manga_ocr_model_name)
-        logger.info("manga-ocr loaded (model=%s).", settings.manga_ocr_model_name)
+        manga_ocr_model_ref = _resolve_manga_ocr_model_ref(settings.manga_ocr_model_name)
+        self.ocr = MangaOcr(pretrained_model_name_or_path=manga_ocr_model_ref)
+        logger.info(
+            "manga-ocr loaded (requested=%s, resolved=%s).",
+            settings.manga_ocr_model_name,
+            manga_ocr_model_ref,
+        )
 
     def unload(self) -> None:
         """Release models from memory."""

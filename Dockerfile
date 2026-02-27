@@ -40,7 +40,7 @@ RUN git clone https://github.com/kha-white/comic-text-detector.git /tmp/ctd \
 RUN python -c "import os, pathlib, urllib.request; p = pathlib.Path(os.environ['COMIC_TEXT_DETECTOR_MODEL_PATH']); p.parent.mkdir(parents=True, exist_ok=True); urllib.request.urlretrieve(os.environ['COMIC_TEXT_DETECTOR_MODEL_URL'], p)"
 
 # Download and cache model weights at build time
-RUN python -c "import os; from manga_ocr import MangaOcr; MangaOcr(pretrained_model_name_or_path=os.environ['MANGA_OCR_MODEL_NAME'])" \
+RUN python -c "import json, os, pathlib; from huggingface_hub import snapshot_download; model_dir = pathlib.Path(snapshot_download(repo_id=os.environ['MANGA_OCR_MODEL_NAME'])); config_path = model_dir / 'config.json'; cfg = json.loads(config_path.read_text(encoding='utf-8')); cfg['tie_word_embeddings'] = False; config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + '\n', encoding='utf-8'); from manga_ocr import MangaOcr; MangaOcr(pretrained_model_name_or_path=str(model_dir))" \
     && python -c "import os; from comic_text_detector.inference import TextDetector; TextDetector(model_path=os.environ['COMIC_TEXT_DETECTOR_MODEL_PATH'], input_size=1024, device='cpu', act='leaky')"
 
 # Copy application code

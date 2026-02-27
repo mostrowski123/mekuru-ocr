@@ -55,8 +55,15 @@ image = (
         f"urllib.request.urlretrieve('{CTD_MODEL_URL}', p)\""
     )
     .run_commands(
-        f'python -c "from manga_ocr import MangaOcr; '
-        f"MangaOcr(pretrained_model_name_or_path='{MANGA_OCR_MODEL_NAME}')\"",
+        f'python -c "import json, pathlib; '
+        "from huggingface_hub import snapshot_download; "
+        f"model_dir = pathlib.Path(snapshot_download(repo_id='{MANGA_OCR_MODEL_NAME}')); "
+        "config_path = model_dir / 'config.json'; "
+        "cfg = json.loads(config_path.read_text(encoding='utf-8')); "
+        "cfg['tie_word_embeddings'] = False; "
+        "config_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2) + '\\n', encoding='utf-8'); "
+        "from manga_ocr import MangaOcr; "
+        "MangaOcr(pretrained_model_name_or_path=str(model_dir))\"",
         f'python -c "from comic_text_detector.inference import TextDetector; '
         f"TextDetector(model_path='{CTD_MODEL_PATH}', input_size=1024, device='cpu', act='leaky')\"",
     )
