@@ -1,7 +1,7 @@
 """Integration tests for the /ocr endpoint using FastAPI TestClient."""
 
 import io
-from unittest.mock import MagicMock, patch
+from unittest.mock import Mock, patch
 
 import numpy as np
 import pytest
@@ -49,26 +49,37 @@ def _mock_process_page(image):
 @pytest.fixture
 def client():
     """Create a test client with mocked auth and OCR pipeline."""
+    from app.config import settings
     from app.middleware.firebase_auth import verify_firebase_token
     from app.middleware.rate_limit import rate_limiter
 
     app.dependency_overrides[verify_firebase_token] = _mock_firebase_token
+    original_load_models = settings.load_models_on_startup
+    settings.load_models_on_startup = False
 
-    with patch("app.routers.ocr.process_page", side_effect=_mock_process_page):
-        with TestClient(app) as c:
-            yield c
-
-    # Reset rate limiter and dependency overrides
-    rate_limiter.reset("test-user-123")
-    app.dependency_overrides.clear()
+    try:
+        with patch("app.routers.ocr.process_page", side_effect=_mock_process_page):
+            with TestClient(app) as c:
+                yield c
+    finally:
+        settings.load_models_on_startup = original_load_models
+        rate_limiter.reset("test-user-123")
+        app.dependency_overrides.clear()
 
 
 class TestHealthEndpoint:
     def test_health(self):
         """Health endpoint returns ok without auth."""
-        # Don't use the fixture — test without auth override
-        with TestClient(app) as c:
-            response = c.get("/health")
+        from app.config import settings
+
+        original_load_models = settings.load_models_on_startup
+        settings.load_models_on_startup = False
+        try:
+            with TestClient(app) as c:
+                response = c.get("/health")
+        finally:
+            settings.load_models_on_startup = original_load_models
+
         assert response.status_code == 200
         assert response.json() == {"status": "ok"}
 
@@ -87,7 +98,7 @@ class TestOcrEndpoint:
         assert data["img_height"] == 150
         assert len(data["blocks"]) == 1
         assert data["blocks"][0]["lines"] == ["mock text"]
-        assert data["blocks"][0]["font_size"] == 24.0  # snake_case key
+        assert data["blocks"][0]["font_size"] == 24.0
 
     def test_png_accepted(self, client):
         """PNG images are accepted."""
@@ -152,45 +163,83 @@ class TestOcrEndpoint:
         assert response.status_code == 422
         assert "dimensions" in response.json()["detail"].lower()
 
-    def test_corrupt_image(self, client):
+    def test_corrupt_image(self):
         """Corrupt image data returns 422."""
-        # Override process_page mock — we need the real image decode to fail
+        from app.config import settings
         from app.middleware.firebase_auth import verify_firebase_token
 
         app.dependency_overrides[verify_firebase_token] = _mock_firebase_token
+        original_load_models = settings.load_models_on_startup
+        settings.load_models_on_startup = False
 
-        with TestClient(app) as c:
-            response = c.post(
-                "/ocr",
-                files={
-                    "image": ("corrupt.jpg", b"not-valid-jpeg-data", "image/jpeg")
-                },
-            )
+        try:
+            with TestClient(app) as c:
+                response = c.post(
+                    "/ocr",
+                    files={
+                        "image": ("corrupt.jpg", b"not-valid-jpeg-data", "image/jpeg")
+                    },
+                )
+        finally:
+            settings.load_models_on_startup = original_load_models
+            app.dependency_overrides.clear()
+
         assert response.status_code == 422
         assert "decode" in response.json()["detail"].lower()
-        app.dependency_overrides.clear()
 
     def test_missing_auth_returns_403(self):
         """Request without auth header returns 403 (FastAPI HTTPBearer default)."""
+        from app.config import settings
+
         image_bytes = _create_test_image_bytes()
-        with TestClient(app) as c:
-            response = c.post(
-                "/ocr",
-                files={"image": ("test.jpg", image_bytes, "image/jpeg")},
-            )
+        original_load_models = settings.load_models_on_startup
+        settings.load_models_on_startup = False
+        try:
+            with TestClient(app) as c:
+                response = c.post(
+                    "/ocr",
+                    files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                )
+        finally:
+            settings.load_models_on_startup = original_load_models
+
         assert response.status_code == 403
+
+    def test_static_api_key_auth(self):
+        """A configured AUTH_API_KEY authorizes requests without Firebase."""
+        from app.config import settings
+
+        image_bytes = _create_test_image_bytes()
+        original_auth_api_key = settings.auth_api_key
+        original_auth_api_key_uid = settings.auth_api_key_uid
+        original_load_models = settings.load_models_on_startup
+        settings.auth_api_key = "shared-secret"
+        settings.auth_api_key_uid = "self-hosted-user"
+        settings.load_models_on_startup = False
+        try:
+            with patch("app.routers.ocr.process_page", side_effect=_mock_process_page):
+                with TestClient(app) as c:
+                    response = c.post(
+                        "/ocr",
+                        files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                        headers={"Authorization": "Bearer shared-secret"},
+                    )
+        finally:
+            settings.auth_api_key = original_auth_api_key
+            settings.auth_api_key_uid = original_auth_api_key_uid
+            settings.load_models_on_startup = original_load_models
+
+        assert response.status_code == 200
 
     def test_rate_limiting(self, client):
         """Requests exceeding rate limit return 429."""
         from app.middleware.rate_limit import rate_limiter
 
-        # Set a very low limit
         original_max = rate_limiter.max_requests
         rate_limiter.max_requests = 2
 
         image_bytes = _create_test_image_bytes()
 
-        # First two should succeed
         for _ in range(2):
             resp = client.post(
                 "/ocr",
@@ -198,7 +247,6 @@ class TestOcrEndpoint:
             )
             assert resp.status_code == 200
 
-        # Third should be rate limited
         resp = client.post(
             "/ocr",
             files={"image": ("test.jpg", image_bytes, "image/jpeg")},
@@ -206,27 +254,138 @@ class TestOcrEndpoint:
         assert resp.status_code == 429
         assert "Retry-After" in resp.headers
 
-        # Restore
         rate_limiter.max_requests = original_max
         rate_limiter.reset("test-user-123")
 
     def test_ocr_pipeline_error(self):
         """Pipeline failure returns 500."""
+        from app.config import settings
         from app.middleware.firebase_auth import verify_firebase_token
 
         app.dependency_overrides[verify_firebase_token] = _mock_firebase_token
+        original_load_models = settings.load_models_on_startup
+        settings.load_models_on_startup = False
 
-        with patch(
-            "app.routers.ocr.process_page",
-            side_effect=RuntimeError("model crashed"),
-        ):
-            with TestClient(app) as c:
-                image_bytes = _create_test_image_bytes()
-                response = c.post(
-                    "/ocr",
-                    files={"image": ("test.jpg", image_bytes, "image/jpeg")},
-                )
+        try:
+            with patch(
+                "app.routers.ocr.process_page",
+                side_effect=RuntimeError("model crashed"),
+            ):
+                with TestClient(app) as c:
+                    image_bytes = _create_test_image_bytes()
+                    response = c.post(
+                        "/ocr",
+                        files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                    )
+        finally:
+            settings.load_models_on_startup = original_load_models
+            app.dependency_overrides.clear()
 
         assert response.status_code == 500
         assert "failed" in response.json()["detail"].lower()
-        app.dependency_overrides.clear()
+
+    def test_billing_job_marks_completed_when_job_metadata_present(self, client):
+        """Job metadata triggers Firestore-backed validation and completion tracking."""
+        from app.config import settings
+
+        image_bytes = _create_test_image_bytes()
+        billing_service = Mock()
+        original_billing_enforced = settings.billing_enforced
+        settings.billing_enforced = False
+        try:
+            with patch(
+                "app.routers.ocr.get_billing_service",
+                return_value=billing_service,
+            ):
+                response = client.post(
+                    "/ocr",
+                    files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                    data={"job_id": "job-123", "page_index": "0"},
+                )
+        finally:
+            settings.billing_enforced = original_billing_enforced
+
+        assert response.status_code == 200
+        billing_service.validate_active_ocr_job.assert_called_once_with(
+            uid="test-user-123",
+            job_id="job-123",
+            page_index=0,
+        )
+        billing_service.mark_ocr_page_completed.assert_called_once_with(
+            uid="test-user-123",
+            job_id="job-123",
+            page_index=0,
+        )
+
+    def test_billing_enforced_requires_job_metadata(self, client):
+        """When billing is enforced, job metadata is mandatory."""
+        from app.config import settings
+
+        image_bytes = _create_test_image_bytes()
+        original_billing_enforced = settings.billing_enforced
+        settings.billing_enforced = True
+        try:
+            response = client.post(
+                "/ocr",
+                files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+            )
+        finally:
+            settings.billing_enforced = original_billing_enforced
+
+        assert response.status_code == 422
+        assert "job_id and page_index are required" in response.json()["detail"]
+
+    def test_api_key_mode_bypasses_billing_enforcement(self, client):
+        """AUTH_API_KEY mode treats /ocr as plain OCR even if billing is enforced."""
+        from app.config import settings
+
+        image_bytes = _create_test_image_bytes()
+        billing_service = Mock()
+        original_billing_enforced = settings.billing_enforced
+        original_auth_api_key = settings.auth_api_key
+        settings.billing_enforced = True
+        settings.auth_api_key = "shared-secret"
+        try:
+            with patch(
+                "app.routers.ocr.get_billing_service",
+                return_value=billing_service,
+            ):
+                response = client.post(
+                    "/ocr",
+                    files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                )
+        finally:
+            settings.billing_enforced = original_billing_enforced
+            settings.auth_api_key = original_auth_api_key
+
+        assert response.status_code == 200
+        billing_service.validate_active_ocr_job.assert_not_called()
+        billing_service.mark_ocr_page_completed.assert_not_called()
+
+    def test_api_key_mode_ignores_job_fields(self, client):
+        """AUTH_API_KEY mode ignores billing metadata, even if partial fields are sent."""
+        from app.config import settings
+
+        image_bytes = _create_test_image_bytes()
+        billing_service = Mock()
+        original_billing_enforced = settings.billing_enforced
+        original_auth_api_key = settings.auth_api_key
+        settings.billing_enforced = True
+        settings.auth_api_key = "shared-secret"
+        try:
+            with patch(
+                "app.routers.ocr.get_billing_service",
+                return_value=billing_service,
+            ):
+                response = client.post(
+                    "/ocr",
+                    files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                    data={"job_id": "job-123"},
+                )
+        finally:
+            settings.billing_enforced = original_billing_enforced
+            settings.auth_api_key = original_auth_api_key
+
+        assert response.status_code == 200
+        billing_service.validate_active_ocr_job.assert_not_called()
+        billing_service.mark_ocr_page_completed.assert_not_called()

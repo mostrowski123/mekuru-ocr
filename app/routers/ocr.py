@@ -6,13 +6,14 @@ import io
 import logging
 import warnings
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from PIL import Image
 
 from app.config import settings
 from app.middleware.firebase_auth import verify_firebase_token
 from app.middleware.rate_limit import rate_limiter
 from app.schemas import ErrorResponse, OcrPageResponse
+from app.services.billing import BillingHttpError, get_billing_service
 from app.services.ocr_pipeline import process_page
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,10 @@ Image.MAX_IMAGE_PIXELS = settings.max_image_pixels
     "/ocr",
     response_model=OcrPageResponse,
     responses={
+        402: {"model": ErrorResponse},
+        403: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
         401: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
         429: {"model": ErrorResponse},
@@ -38,14 +43,43 @@ Image.MAX_IMAGE_PIXELS = settings.max_image_pixels
 )
 async def ocr_page(
     image: UploadFile,
+    job_id: str | None = Form(default=None),
+    page_index: int | None = Form(default=None),
     token: dict = Depends(verify_firebase_token),
 ) -> OcrPageResponse:
     """Process a single manga page image and return OCR text blocks.
 
-    Requires a valid Firebase ID token in the Authorization header.
+    Requires a valid bearer token in the Authorization header.
+    The server accepts either a Firebase ID token or the configured AUTH_API_KEY.
     Rate limited per user UID.
     """
     uid = token.get("uid", "unknown")
+    uses_api_key_auth = settings.auth_api_key is not None
+
+    if not uses_api_key_auth:
+        uses_billing_job = job_id is not None or page_index is not None
+
+        if (job_id is None) != (page_index is None):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="job_id and page_index must be provided together.",
+            )
+
+        if settings.billing_enforced and not uses_billing_job:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="job_id and page_index are required when billing is enforced.",
+            )
+
+        if job_id is not None and page_index is not None:
+            try:
+                get_billing_service().validate_active_ocr_job(
+                    uid=uid,
+                    job_id=job_id,
+                    page_index=page_index,
+                )
+            except BillingHttpError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.detail)
 
     # Rate limit check
     rate_limiter.check(uid)
@@ -163,4 +197,15 @@ async def ocr_page(
         result.img_width,
         result.img_height,
     )
+
+    if not uses_api_key_auth and job_id is not None and page_index is not None:
+        try:
+            get_billing_service().mark_ocr_page_completed(
+                uid=uid,
+                job_id=job_id,
+                page_index=page_index,
+            )
+        except BillingHttpError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+
     return result

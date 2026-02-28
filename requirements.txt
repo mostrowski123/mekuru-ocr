@@ -14,6 +14,7 @@ torchsummary
 
 # Firebase auth
 firebase-admin==6.6.0
+requests>=2.31.0
 
 # Image processing
 Pillow>=10.0.0

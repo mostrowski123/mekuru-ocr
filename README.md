@@ -16,7 +16,7 @@ Manga OCR server for the [Mekuru](https://github.com/your-username/mekuru) Japan
 
 Process a single manga page image.
 
-**Headers:** `Authorization: Bearer <firebase-id-token>`
+**Headers:** `Authorization: Bearer <firebase-id-token>` or `Authorization: Bearer <auth-api-key>` when `AUTH_API_KEY` is configured
 **Body:** `multipart/form-data` with field `image` (JPEG, PNG, or WebP)
 
 **Response:**
@@ -55,8 +55,11 @@ pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
 # Install dependencies
 pip install -r requirements.txt
 
-# Set up Firebase credentials
+# Firebase mode (default): set up Firebase credentials
 export GOOGLE_APPLICATION_CREDENTIALS=firebase-service-account.json
+
+# Self-hosted mode: use a shared bearer key instead of Firebase
+# export AUTH_API_KEY=your-shared-secret
 
 # Run server
 python -m uvicorn app.main:app --reload
@@ -69,6 +72,11 @@ docker build -t mekuru-ocr .
 docker run --gpus all -p 8000:8000 \
   -v /path/to/firebase-service-account.json:/app/firebase-service-account.json \
   -e GOOGLE_APPLICATION_CREDENTIALS=/app/firebase-service-account.json \
+  mekuru-ocr
+
+# Or launch in self-hosted API-key mode without Firebase auth
+docker run --gpus all -p 8000:8000 \
+  -e AUTH_API_KEY=your-shared-secret \
   mekuru-ocr
 ```
 
@@ -94,6 +102,8 @@ Environment variables:
 | Variable | Default | Description |
 |-|-|-|
 | `GOOGLE_APPLICATION_CREDENTIALS` | `firebase-service-account.json` | Path to Firebase service account |
+| `AUTH_API_KEY` | unset | If set, switches auth from Firebase ID tokens to this shared bearer key |
+| `AUTH_API_KEY_UID` | `api-key-user` | Synthetic user id used for rate limiting when `AUTH_API_KEY` is set |
 | `COMIC_TEXT_DETECTOR_MODEL_PATH` | `/models/comictextdetector.pt` | Path to `comictextdetector.pt` model |
 | `MANGA_OCR_MODEL_NAME` | `kha-white/manga-ocr-base` | Hugging Face model name/path for manga-ocr |
 | `RATE_LIMIT_PER_UID` | `100` | Max requests per user per window |
@@ -102,6 +112,8 @@ Environment variables:
 | `MAX_IMAGE_PIXELS` | `25000000` | Max decoded image area (default: 25 MP) |
 | `HOST` | `0.0.0.0` | Server bind host |
 | `PORT` | `8000` | Server bind port |
+
+When `AUTH_API_KEY` is set, the server uses that shared bearer key for authorization. If `AUTH_API_KEY` is unset, the server uses standard Firebase ID token verification.
 
 ## Testing
 

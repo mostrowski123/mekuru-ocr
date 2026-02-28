@@ -33,6 +33,7 @@ image = (
         "python-multipart==0.0.22",
         "manga-ocr==0.1.13",
         "firebase-admin==6.6.0",
+        "requests>=2.31.0",
         "Pillow>=10.0.0",
         "numpy>=1.24.0",
         "pyclipper",

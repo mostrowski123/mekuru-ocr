@@ -1,12 +1,16 @@
-"""Firebase ID token verification as a FastAPI dependency."""
+"""Bearer-token verification as a FastAPI dependency."""
 
 from __future__ import annotations
 
 import logging
+import secrets
 
 import firebase_admin
+from firebase_admin import auth
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -23,22 +27,39 @@ def _get_firebase_app() -> firebase_admin.App:
         return firebase_admin.initialize_app()
 
 
-def verify_firebase_token(
-    credentials: HTTPAuthorizationCredentials = Depends(_security),
+def _verify_api_key(
+    credentials: HTTPAuthorizationCredentials,
 ) -> dict:
-    """FastAPI dependency that verifies a Firebase ID token.
+    token = credentials.credentials
+    expected_key = settings.auth_api_key
+    if expected_key is None:
+        logger.error("AUTH_API_KEY is not configured, but API key auth was requested.")
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Server authentication is misconfigured.",
+        )
 
-    Returns the decoded token dict containing 'uid' and other claims.
-    Raises 401 if the token is invalid or expired.
-    """
-    from firebase_admin import auth
+    if not secrets.compare_digest(token, expected_key):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid API key.",
+        )
 
+    return {
+        "uid": settings.auth_api_key_uid,
+        "auth_provider": "api_key",
+    }
+
+
+def _verify_firebase_id_token(
+    credentials: HTTPAuthorizationCredentials,
+) -> dict:
+    """Verify a Firebase ID token and return decoded claims."""
+    token = credentials.credentials
     _get_firebase_app()
 
-    token = credentials.credentials
     try:
-        decoded = auth.verify_id_token(token)
-        return decoded
+        return auth.verify_id_token(token)
     except auth.ExpiredIdTokenError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -61,3 +82,16 @@ def verify_firebase_token(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication failed.",
         )
+
+
+def verify_firebase_token(
+    credentials: HTTPAuthorizationCredentials = Depends(_security),
+) -> dict:
+    """Verify the request bearer token and return a normalized user payload.
+
+    If AUTH_API_KEY is set, the bearer token must match that shared secret.
+    Otherwise, the bearer token is verified as a Firebase ID token.
+    """
+    if settings.auth_api_key is not None:
+        return _verify_api_key(credentials)
+    return _verify_firebase_id_token(credentials)

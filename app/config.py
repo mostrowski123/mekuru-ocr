@@ -3,13 +3,30 @@
 import os
 
 
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_optional_str(name: str) -> str | None:
+    value = os.getenv(name)
+    if value is None:
+        return None
+    value = value.strip()
+    return value or None
+
+
 class Settings:
     """Server settings from environment variables with sensible defaults."""
 
-    # Firebase
+    # Authorization
     firebase_credentials_path: str = os.getenv(
         "GOOGLE_APPLICATION_CREDENTIALS", "firebase-service-account.json"
     )
+    auth_api_key: str | None = _env_optional_str("AUTH_API_KEY")
+    auth_api_key_uid: str = os.getenv("AUTH_API_KEY_UID", "api-key-user")
 
     # Rate limiting
     rate_limit_per_uid: int = int(os.getenv("RATE_LIMIT_PER_UID", "100"))
@@ -20,6 +37,8 @@ class Settings:
     # Server
     host: str = os.getenv("HOST", "0.0.0.0")
     port: int = int(os.getenv("PORT", "8000"))
+    load_models_on_startup: bool = _env_bool("LOAD_MODELS_ON_STARTUP", True)
+    billing_enforced: bool = _env_bool("BILLING_ENFORCED", False)
 
     # Max upload size (10 MB)
     max_image_size_bytes: int = int(
