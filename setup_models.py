@@ -1,0 +1,84 @@
+"""Automated setup for comic-text-detector and model weights.
+
+Run once after installing requirements.txt to prepare all models
+needed by the OCR server.
+"""
+
+import os
+import shutil
+import site
+import subprocess
+import sys
+import urllib.request
+from pathlib import Path
+
+CTD_REPO = "https://github.com/kha-white/comic-text-detector.git"
+CTD_COMMIT = "293ae8060b08f2ed323693019f9bd0c173af4eab"
+MODEL_URL = "https://github.com/zyddnys/manga-image-translator/releases/download/beta-0.2.1/comictextdetector.pt"
+MODEL_DIR = Path("models")
+MODEL_PATH = MODEL_DIR / "comictextdetector.pt"
+VENDOR_DIR = Path(".vendor")
+
+
+def install_comic_text_detector():
+    site_packages = Path(site.getsitepackages()[0])
+    dest = site_packages / "comic_text_detector"
+
+    if dest.exists():
+        print(f"  comic_text_detector already installed at {dest}, reinstalling...")
+        shutil.rmtree(dest)
+
+    clone_dir = VENDOR_DIR / "comic-text-detector"
+    VENDOR_DIR.mkdir(parents=True, exist_ok=True)
+
+    print(f"  Cloning comic-text-detector ({CTD_COMMIT[:8]})...")
+    subprocess.run(
+        ["git", "clone", CTD_REPO, str(clone_dir)],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    subprocess.run(
+        ["git", "-C", str(clone_dir), "checkout", CTD_COMMIT],
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+
+    print(f"  Copying to {dest}...")
+    shutil.copytree(clone_dir, dest)
+    shutil.rmtree(clone_dir)
+
+    print("  Done.")
+
+
+def download_model():
+    if MODEL_PATH.exists():
+        print(f"  Model already exists at {MODEL_PATH}, skipping.")
+        return
+
+    MODEL_DIR.mkdir(parents=True, exist_ok=True)
+
+    print(f"  Downloading comictextdetector.pt...")
+    urllib.request.urlretrieve(MODEL_URL, MODEL_PATH)
+
+    print("  Done.")
+
+
+def main():
+    print("[1/2] Installing comic-text-detector into site-packages...")
+    install_comic_text_detector()
+
+    print("[2/2] Downloading detector model weights...")
+    download_model()
+
+    model_abs = MODEL_PATH.resolve()
+    print()
+    print("Setup complete. Set these before starting the server:")
+    print()
+    print(f'  AUTH_API_KEY="<your-secret-key>"')
+    print(f'  COMIC_TEXT_DETECTOR_MODEL_PATH="{model_abs}"')
+
+
+if __name__ == "__main__":
+    main()

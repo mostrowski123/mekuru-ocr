@@ -1,14 +1,121 @@
 # Mekuru OCR Server
 
-Manga OCR server for the [Mekuru](https://github.com/your-username/mekuru) Japanese manga reader. Accepts manga page images and returns detected text blocks with recognized Japanese text in mokuro-compatible format.
+OCR backend for Mekuru. It accepts one manga page image at a time and returns mokuro-compatible text blocks.
 
-## Stack
+Run this server alongside Mekuru and give both sides the same shared bearer key (`AUTH_API_KEY`).
 
-- **Python 3.10** + **FastAPI**
-- **manga-ocr** — Japanese text recognition optimized for manga
-- **comic-text-detector** — Text region detection (speech bubbles, narration boxes)
-- **Firebase Auth** — Cryptographic ID token verification
-- **Modal** — Serverless GPU deployment (L4)
+## What Mekuru Needs
+
+Point Mekuru at this server and give both sides the same shared key:
+
+1. Run this server somewhere Mekuru can reach it, such as `http://192.168.1.50:8000`.
+2. Set `AUTH_API_KEY` to a secret string.
+4. Configure Mekuru to use the same secret as its OCR bearer key.
+
+In shared-key mode, Mekuru only needs to send `POST /ocr` with an image file and `Authorization: Bearer <your-shared-key>`.
+
+## Quick Start (Local)
+
+### Prerequisites
+
+- Python 3.10
+- Git
+- Enough RAM for the OCR models
+- Internet access on first startup so `manga-ocr` can download its model from Hugging Face
+
+A GPU is optional. If you have one, install the PyTorch build that matches your CUDA version. If you do not, a CPU-only PyTorch install also works, but OCR will be slower.
+
+### 1. Create a virtual environment and install PyTorch
+
+**Windows (PowerShell):**
+
+```powershell
+py -3.10 -m venv .venv
+. .\.venv\Scripts\Activate.ps1
+```
+
+**macOS / Linux:**
+
+```bash
+python3.10 -m venv .venv
+source .venv/bin/activate
+```
+
+Then install PyTorch. Pick the command that matches your hardware:
+
+```bash
+# CUDA 12.6 (NVIDIA GPU)
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
+
+# CPU-only (no GPU)
+pip install torch torchvision
+```
+
+### 2. Install dependencies and set up models
+
+```bash
+pip install -r requirements.txt
+python setup_models.py
+```
+
+The setup script installs `comic-text-detector` and downloads the detector weights automatically.
+
+### 3. Run the server
+
+Set `AUTH_API_KEY` to a secret string that matches your Mekuru config, and point `COMIC_TEXT_DETECTOR_MODEL_PATH` to the downloaded weights (the setup script prints the path for you).
+
+**Windows (PowerShell):**
+
+```powershell
+$env:AUTH_API_KEY = "replace-this-with-a-long-random-secret"
+$env:COMIC_TEXT_DETECTOR_MODEL_PATH = (Resolve-Path ".\models\comictextdetector.pt")
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+**macOS / Linux:**
+
+```bash
+export AUTH_API_KEY="replace-this-with-a-long-random-secret"
+export COMIC_TEXT_DETECTOR_MODEL_PATH="$PWD/models/comictextdetector.pt"
+python -m uvicorn app.main:app --host 0.0.0.0 --port 8000
+```
+
+The first startup can take a while because `manga-ocr` downloads and initializes its model.
+
+## Check That It Works
+
+Health check:
+
+```bash
+curl http://192.168.1.50:8000/health
+```
+
+Test OCR with the same shared key you gave Mekuru:
+
+```bash
+curl -X POST http://192.168.1.50:8000/ocr \
+  -H "Authorization: Bearer replace-this-with-a-long-random-secret" \
+  -F "image=@page.jpg"
+```
+
+Expected health response:
+
+```json
+{"status":"ok"}
+```
+
+## Docker (NVIDIA GPU)
+
+The provided Docker image is built on NVIDIA CUDA and is meant for GPU-backed hosts.
+
+```bash
+docker build -t mekuru-ocr .
+docker run --gpus all -p 8000:8000 \
+  -e AUTH_API_KEY=replace-this-with-a-long-random-secret \
+  mekuru-ocr
+```
+
+The image already installs `comic-text-detector` and downloads the detector weights during build.
 
 ## API
 
@@ -16,10 +123,16 @@ Manga OCR server for the [Mekuru](https://github.com/your-username/mekuru) Japan
 
 Process a single manga page image.
 
-**Headers:** `Authorization: Bearer <firebase-id-token>` or `Authorization: Bearer <auth-api-key>` when `AUTH_API_KEY` is configured
-**Body:** `multipart/form-data` with field `image` (JPEG, PNG, or WebP)
+Headers:
+- `Authorization: Bearer <shared-key>`
 
-**Response:**
+Body:
+- `multipart/form-data`
+- File field name: `image`
+- Supported types: JPEG, PNG, WebP
+
+Response:
+
 ```json
 {
   "img_width": 1700,
@@ -38,82 +151,29 @@ Process a single manga page image.
 
 ### `GET /health`
 
-Health check (no auth required). Returns `{"status": "ok"}`.
+No auth required. Returns:
 
-## Setup
-
-### Local Development
-
-```bash
-# Create virtual environment
-python3.10 -m venv venv
-source venv/bin/activate  # or venv\Scripts\activate on Windows
-
-# Install PyTorch with CUDA
-pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126
-
-# Install dependencies
-pip install -r requirements.txt
-
-# Firebase mode (default): set up Firebase credentials
-export GOOGLE_APPLICATION_CREDENTIALS=firebase-service-account.json
-
-# Self-hosted mode: use a shared bearer key instead of Firebase
-# export AUTH_API_KEY=your-shared-secret
-
-# Run server
-python -m uvicorn app.main:app --reload
+```json
+{"status":"ok"}
 ```
-
-### Docker
-
-```bash
-docker build -t mekuru-ocr .
-docker run --gpus all -p 8000:8000 \
-  -v /path/to/firebase-service-account.json:/app/firebase-service-account.json \
-  -e GOOGLE_APPLICATION_CREDENTIALS=/app/firebase-service-account.json \
-  mekuru-ocr
-
-# Or launch in self-hosted API-key mode without Firebase auth
-docker run --gpus all -p 8000:8000 \
-  -e AUTH_API_KEY=your-shared-secret \
-  mekuru-ocr
-```
-
-### Modal Deployment
-
-1. Install Modal: `pip install modal`
-2. Set up Modal account: `modal setup`
-3. Create a secret named `firebase-service-account` in Modal dashboard with key `GOOGLE_APPLICATION_CREDENTIALS_JSON` containing your Firebase service account JSON
-4. Deploy: `modal deploy modal_app.py`
-
-### GitHub Actions Deploy
-
-A workflow is included at `.github/workflows/deploy-modal.yml` and deploys on pushes to `main` (or manually via Actions tab).
-
-Required repository secrets:
-- `MODAL_TOKEN_ID`
-- `MODAL_TOKEN_SECRET`
 
 ## Configuration
 
-Environment variables:
+Most local Mekuru setups only need these:
 
-| Variable | Default | Description |
-|-|-|-|
-| `GOOGLE_APPLICATION_CREDENTIALS` | `firebase-service-account.json` | Path to Firebase service account |
-| `AUTH_API_KEY` | unset | If set, switches auth from Firebase ID tokens to this shared bearer key |
-| `AUTH_API_KEY_UID` | `api-key-user` | Synthetic user id used for rate limiting when `AUTH_API_KEY` is set |
-| `COMIC_TEXT_DETECTOR_MODEL_PATH` | `/models/comictextdetector.pt` | Path to `comictextdetector.pt` model |
-| `MANGA_OCR_MODEL_NAME` | `kha-white/manga-ocr-base` | Hugging Face model name/path for manga-ocr |
-| `RATE_LIMIT_PER_UID` | `100` | Max requests per user per window |
-| `RATE_LIMIT_WINDOW_SECONDS` | `86400` | Rate limit window (default: 24h) |
-| `MAX_IMAGE_SIZE_BYTES` | `10485760` | Max upload size (default: 10 MB) |
-| `MAX_IMAGE_PIXELS` | `25000000` | Max decoded image area (default: 25 MP) |
-| `HOST` | `0.0.0.0` | Server bind host |
-| `PORT` | `8000` | Server bind port |
-
-When `AUTH_API_KEY` is set, the server uses that shared bearer key for authorization. If `AUTH_API_KEY` is unset, the server uses standard Firebase ID token verification.
+| Variable | Default | What you should do |
+| - | - | - |
+| `AUTH_API_KEY` | unset | Set this. Mekuru must use the same value. |
+| `AUTH_API_KEY_UID` | `api-key-user` | Optional. Synthetic user id used for rate limiting in shared-key mode. |
+| `COMIC_TEXT_DETECTOR_MODEL_PATH` | `/models/comictextdetector.pt` | Set this to the local path of `comictextdetector.pt` when running outside Docker. |
+| `MANGA_OCR_MODEL_NAME` | `kha-white/manga-ocr-base` | Usually leave this alone. |
+| `HOST` | `0.0.0.0` | Server bind host. |
+| `PORT` | `8000` | Server bind port. |
+| `LOAD_MODELS_ON_STARTUP` | `true` | Leave enabled for normal use. Set to `false` only if you want a faster boot while debugging startup. |
+| `MAX_IMAGE_SIZE_BYTES` | `10485760` | Maximum upload size in bytes (10 MB by default). |
+| `MAX_IMAGE_PIXELS` | `25000000` | Maximum decoded image size (25 MP by default). |
+| `RATE_LIMIT_PER_UID` | `100` | Allowed requests per rate-limit window. |
+| `RATE_LIMIT_WINDOW_SECONDS` | `86400` | Rate-limit window in seconds (24 hours by default). |
 
 ## Testing
 
@@ -130,5 +190,4 @@ This project uses or builds on GPL-licensed upstream work and includes the requi
 
 ## License
 
-This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0).
-See [LICENSE](LICENSE) for the full text.
+This project is licensed under the GNU Affero General Public License v3.0 (AGPL-3.0). See [LICENSE](LICENSE) for the full text.
