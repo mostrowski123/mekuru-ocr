@@ -109,6 +109,15 @@ class TestOcrEndpoint:
         )
         assert response.status_code == 200
 
+    def test_webp_rejected(self, client):
+        """WebP is no longer accepted."""
+        response = client.post(
+            "/ocr",
+            files={"image": ("test.webp", b"not-webp", "image/webp")},
+        )
+        assert response.status_code == 422
+        assert "Unsupported image type" in response.json()["detail"]
+
     def test_unsupported_content_type(self, client):
         """Non-image content type returns 422."""
         response = client.post(
@@ -162,6 +171,16 @@ class TestOcrEndpoint:
 
         assert response.status_code == 422
         assert "dimensions" in response.json()["detail"].lower()
+
+    def test_content_type_must_match_image_bytes(self, client):
+        """Declared content type must match the decoded image format."""
+        image_bytes = _create_test_image_bytes(fmt="JPEG")
+        response = client.post(
+            "/ocr",
+            files={"image": ("test.jpg", image_bytes, "image/png")},
+        )
+        assert response.status_code == 422
+        assert "does not match" in response.json()["detail"].lower()
 
     def test_corrupt_image(self):
         """Corrupt image data returns 422."""

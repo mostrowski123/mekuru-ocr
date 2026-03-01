@@ -129,7 +129,7 @@ Headers:
 Body:
 - `multipart/form-data`
 - File field name: `image`
-- Supported types: JPEG, PNG, WebP
+- Supported types: JPEG, PNG
 
 Response:
 
@@ -174,6 +174,8 @@ Most local Mekuru setups only need these:
 | `MAX_IMAGE_PIXELS` | `25000000` | Maximum decoded image size (25 MP by default). |
 | `RATE_LIMIT_PER_UID` | `100` | Allowed requests per rate-limit window. |
 | `RATE_LIMIT_WINDOW_SECONDS` | `86400` | Rate-limit window in seconds (24 hours by default). |
+
+Uploads are parsed in memory and decoded directly from RAM. The server does not persist incoming image payloads as part of the OCR request flow.
 
 ## Testing
 
