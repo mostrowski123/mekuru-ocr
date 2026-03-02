@@ -5,10 +5,10 @@ needed by the OCR server.
 """
 
 import os
+import stat
 import shutil
 import site
 import subprocess
-import sys
 import urllib.request
 from pathlib import Path
 
@@ -20,16 +20,33 @@ MODEL_PATH = MODEL_DIR / "comictextdetector.pt"
 VENDOR_DIR = Path(".vendor")
 
 
+def _retry_with_write_permission(func, path, exc_info):
+    exc = exc_info[1]
+    if not isinstance(exc, PermissionError):
+        raise exc
+
+    os.chmod(path, stat.S_IREAD | stat.S_IWRITE)
+    func(path)
+
+
+def remove_tree(path: Path):
+    if not path.exists():
+        return
+
+    shutil.rmtree(path, onerror=_retry_with_write_permission)
+
+
 def install_comic_text_detector():
     site_packages = Path(site.getsitepackages()[0])
     dest = site_packages / "comic_text_detector"
 
     if dest.exists():
         print(f"  comic_text_detector already installed at {dest}, reinstalling...")
-        shutil.rmtree(dest)
+        remove_tree(dest)
 
     clone_dir = VENDOR_DIR / "comic-text-detector"
     VENDOR_DIR.mkdir(parents=True, exist_ok=True)
+    remove_tree(clone_dir)
 
     print(f"  Cloning comic-text-detector ({CTD_COMMIT[:8]})...")
     subprocess.run(
@@ -46,8 +63,8 @@ def install_comic_text_detector():
     )
 
     print(f"  Copying to {dest}...")
-    shutil.copytree(clone_dir, dest)
-    shutil.rmtree(clone_dir)
+    shutil.copytree(clone_dir, dest, ignore=shutil.ignore_patterns(".git"))
+    remove_tree(clone_dir)
 
     print("  Done.")
 

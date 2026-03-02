@@ -10,7 +10,7 @@ Point Mekuru at this server and give both sides the same shared key:
 
 1. Run this server somewhere Mekuru can reach it, such as `http://192.168.1.50:8000`.
 2. Set `AUTH_API_KEY` to a secret string.
-4. Configure Mekuru to use the same secret as its OCR bearer key.
+3. Configure Mekuru to use the same secret as its OCR bearer key.
 
 In shared-key mode, Mekuru only needs to send `POST /ocr` with an image file and `Authorization: Bearer <your-shared-key>`.
 
@@ -58,7 +58,7 @@ pip install -r requirements.txt
 python setup_models.py
 ```
 
-The setup script installs `comic-text-detector` and downloads the detector weights automatically.
+The setup script installs `comic-text-detector` and downloads the detector weights automatically. It is safe to rerun if a previous attempt was interrupted.
 
 ### 3. Run the server
 
