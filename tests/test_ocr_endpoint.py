@@ -51,7 +51,6 @@ def client():
     """Create a test client with mocked auth and OCR pipeline."""
     from app.config import settings
     from app.middleware.firebase_auth import verify_firebase_token
-    from app.middleware.rate_limit import rate_limiter
 
     app.dependency_overrides[verify_firebase_token] = _mock_firebase_token
     original_load_models = settings.load_models_on_startup
@@ -63,7 +62,6 @@ def client():
                 yield c
     finally:
         settings.load_models_on_startup = original_load_models
-        rate_limiter.reset("test-user-123")
         app.dependency_overrides.clear()
 
 
@@ -140,10 +138,10 @@ class TestOcrEndpoint:
         """Payloads over MAX_IMAGE_SIZE_BYTES are rejected with 422."""
         from app.config import settings
 
+        image_bytes = _create_test_image_bytes(width=128, height=128, fmt="PNG")
         original_max = settings.max_image_size_bytes
-        settings.max_image_size_bytes = 200
+        settings.max_image_size_bytes = max(1, len(image_bytes) - 1)
         try:
-            image_bytes = _create_test_image_bytes(width=128, height=128, fmt="PNG")
             response = client.post(
                 "/ocr",
                 files={"image": ("big.png", image_bytes, "image/png")},
@@ -249,32 +247,6 @@ class TestOcrEndpoint:
             settings.load_models_on_startup = original_load_models
 
         assert response.status_code == 200
-
-    def test_rate_limiting(self, client):
-        """Requests exceeding rate limit return 429."""
-        from app.middleware.rate_limit import rate_limiter
-
-        original_max = rate_limiter.max_requests
-        rate_limiter.max_requests = 2
-
-        image_bytes = _create_test_image_bytes()
-
-        for _ in range(2):
-            resp = client.post(
-                "/ocr",
-                files={"image": ("test.jpg", image_bytes, "image/jpeg")},
-            )
-            assert resp.status_code == 200
-
-        resp = client.post(
-            "/ocr",
-            files={"image": ("test.jpg", image_bytes, "image/jpeg")},
-        )
-        assert resp.status_code == 429
-        assert "Retry-After" in resp.headers
-
-        rate_limiter.max_requests = original_max
-        rate_limiter.reset("test-user-123")
 
     def test_ocr_pipeline_error(self):
         """Pipeline failure returns 500."""

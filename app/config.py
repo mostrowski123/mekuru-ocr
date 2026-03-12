@@ -28,12 +28,6 @@ class Settings:
     auth_api_key: str | None = _env_optional_str("AUTH_API_KEY")
     auth_api_key_uid: str = os.getenv("AUTH_API_KEY_UID", "api-key-user")
 
-    # Rate limiting
-    rate_limit_per_uid: int = int(os.getenv("RATE_LIMIT_PER_UID", "100"))
-    rate_limit_window_seconds: int = int(
-        os.getenv("RATE_LIMIT_WINDOW_SECONDS", "86400")
-    )  # 24 hours
-
     # Server
     host: str = os.getenv("HOST", "0.0.0.0")
     port: int = int(os.getenv("PORT", "8000"))

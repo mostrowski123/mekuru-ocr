@@ -13,7 +13,6 @@ from PIL import Image
 
 from app.config import settings
 from app.middleware.firebase_auth import verify_firebase_token
-from app.middleware.rate_limit import rate_limiter
 from app.schemas import ErrorResponse, OcrPageResponse
 from app.services.billing import BillingHttpError, get_billing_service
 from app.services.ocr_pipeline import process_page
@@ -62,7 +61,6 @@ Image.MAX_IMAGE_PIXELS = settings.max_image_pixels
         409: {"model": ErrorResponse},
         401: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
-        429: {"model": ErrorResponse},
         500: {"model": ErrorResponse},
     },
 )
@@ -74,12 +72,9 @@ async def ocr_page(
 
     Requires a valid bearer token in the Authorization header.
     The server accepts either a Firebase ID token or the configured AUTH_API_KEY.
-    Rate limited per user UID.
     """
     uid = token.get("uid", "unknown")
     uses_api_key_auth = settings.auth_api_key is not None
-
-    rate_limiter.check(uid)
 
     request_content_type = _require_multipart_content_type(request)
     contents = await _read_request_body(request)

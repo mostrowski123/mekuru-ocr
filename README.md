@@ -164,7 +164,7 @@ Most local Mekuru setups only need these:
 | Variable | Default | What you should do |
 | - | - | - |
 | `AUTH_API_KEY` | unset | Set this. Mekuru must use the same value. |
-| `AUTH_API_KEY_UID` | `api-key-user` | Optional. Synthetic user id used for rate limiting in shared-key mode. |
+| `AUTH_API_KEY_UID` | `api-key-user` | Optional. Synthetic user id attached to shared-key requests. |
 | `COMIC_TEXT_DETECTOR_MODEL_PATH` | `/models/comictextdetector.pt` | Set this to the local path of `comictextdetector.pt` when running outside Docker. |
 | `MANGA_OCR_MODEL_NAME` | `kha-white/manga-ocr-base` | Usually leave this alone. |
 | `HOST` | `0.0.0.0` | Server bind host. |
@@ -172,8 +172,6 @@ Most local Mekuru setups only need these:
 | `LOAD_MODELS_ON_STARTUP` | `true` | Leave enabled for normal use. Set to `false` only if you want a faster boot while debugging startup. |
 | `MAX_IMAGE_SIZE_BYTES` | `10485760` | Maximum upload size in bytes (10 MB by default). |
 | `MAX_IMAGE_PIXELS` | `25000000` | Maximum decoded image size (25 MP by default). |
-| `RATE_LIMIT_PER_UID` | `100` | Allowed requests per rate-limit window. |
-| `RATE_LIMIT_WINDOW_SECONDS` | `86400` | Rate-limit window in seconds (24 hours by default). |
 
 Uploads are parsed in memory and decoded directly from RAM. The server does not persist incoming image payloads as part of the OCR request flow.
 
