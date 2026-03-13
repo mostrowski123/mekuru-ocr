@@ -87,15 +87,7 @@ The first startup can take a while because `manga-ocr` downloads and initializes
 Health check:
 
 ```bash
-curl http://192.168.1.50:8000/health
-```
-
-Test OCR with the same shared key you gave Mekuru:
-
-```bash
-curl -X POST http://192.168.1.50:8000/ocr \
-  -H "Authorization: Bearer replace-this-with-a-long-random-secret" \
-  -F "image=@page.jpg"
+curl http://{your server ip and port such as 192.168.1.50:8000}/health
 ```
 
 Expected health response:
