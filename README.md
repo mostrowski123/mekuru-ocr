@@ -93,8 +93,10 @@ curl http://{your server ip and port such as 192.168.1.50:8000}/health
 Expected health response:
 
 ```json
-{"status":"ok"}
+{"status":"ok","models_loaded":true}
 ```
+
+`models_loaded` is `false` until the models finish loading (startup preload or the first OCR request when `LOAD_MODELS_ON_STARTUP=false`).
 
 ## Docker (NVIDIA GPU)
 
@@ -146,7 +148,7 @@ Response:
 No auth required. Returns:
 
 ```json
-{"status":"ok"}
+{"status":"ok","models_loaded":true}
 ```
 
 ## Configuration
@@ -161,11 +163,20 @@ Most local Mekuru setups only need these:
 | `MANGA_OCR_MODEL_NAME` | `kha-white/manga-ocr-base` | Usually leave this alone. |
 | `HOST` | `0.0.0.0` | Server bind host. |
 | `PORT` | `8000` | Server bind port. |
-| `LOAD_MODELS_ON_STARTUP` | `true` | Leave enabled for normal use. Set to `false` only if you want a faster boot while debugging startup. |
+| `LOAD_MODELS_ON_STARTUP` | `true` | Leave enabled for normal use. With `false` the server boots fast and models lazy-load on the first OCR request instead. |
 | `MAX_IMAGE_SIZE_BYTES` | `10485760` | Maximum upload size in bytes (10 MB by default). |
 | `MAX_IMAGE_PIXELS` | `25000000` | Maximum decoded image size (25 MP by default). |
 
 Uploads are parsed in memory and decoded directly from RAM. The server does not persist incoming image payloads as part of the OCR request flow.
+
+## Hosting for other people
+
+The current defaults assume personal use. Before exposing a deployment to users other than yourself:
+
+- Set `BILLING_ENFORCED=true` (Firebase-token mode). With the default `false`, any authenticated Firebase user can omit `job_id`/`page_index` and OCR for free on your hardware.
+- There is no rate limiting; add one at the deployment layer or in front of the server.
+- The server does not verify Firebase App Check tokens; consider adding that if the client sends them.
+- On Modal, `scaledown_window=2` minimizes cost but means a cold start (container boot + model load) after almost every idle gap. Raise it if request latency matters more than cost.
 
 ## Testing
 

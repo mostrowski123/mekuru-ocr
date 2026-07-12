@@ -87,6 +87,10 @@ app = modal.App(
 )
 
 
+# NOTE: this deployment runs in Firebase-token mode with BILLING_ENFORCED
+# unset (false): any authenticated Firebase user can OCR without a billing
+# job. Deliberate while the server is personal-use only — set
+# BILLING_ENFORCED=true before hosting for others (see README).
 @app.function(
     gpu="L4",
     timeout=300,
