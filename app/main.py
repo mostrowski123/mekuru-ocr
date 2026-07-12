@@ -51,7 +51,7 @@ app = FastAPI(
     title="Mekuru OCR Server",
     description="Manga OCR server using manga-ocr and comic-text-detector. "
     "Returns mokuro-compatible text block data for each manga page.",
-    version="0.1.0",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
