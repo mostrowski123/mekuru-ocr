@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -17,6 +18,10 @@ if TYPE_CHECKING:
     from manga_ocr import MangaOcr
 
 logger = logging.getLogger(__name__)
+
+
+class ModelLoadError(RuntimeError):
+    """Raised when the OCR models cannot be loaded."""
 
 
 def _ensure_tie_word_embeddings_disabled(config_path: Path) -> None:
@@ -75,6 +80,7 @@ class ModelHolder:
     def __init__(self) -> None:
         self.text_detector: TextDetector | None = None
         self.ocr: MangaOcr | None = None
+        self._load_lock = threading.Lock()
 
     @classmethod
     def get(cls) -> ModelHolder:
@@ -85,6 +91,18 @@ class ModelHolder:
     @property
     def is_loaded(self) -> bool:
         return self.text_detector is not None and self.ocr is not None
+
+    def ensure_loaded(self) -> None:
+        """Load models on first use when startup preloading is disabled."""
+        if self.is_loaded:
+            return
+        with self._load_lock:
+            if self.is_loaded:
+                return
+            try:
+                self.load()
+            except Exception as exc:
+                raise ModelLoadError(f"Failed to load OCR models: {exc}") from exc
 
     def load(self) -> None:
         """Load both models onto the available device (GPU if available)."""

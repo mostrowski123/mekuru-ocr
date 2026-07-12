@@ -16,6 +16,7 @@ from app.config import settings
 from app.middleware.firebase_auth import verify_firebase_token
 from app.schemas import ErrorResponse, OcrPageResponse
 from app.services.billing import BillingHttpError, get_billing_service
+from app.services.models import ModelLoadError
 from app.services.ocr_pipeline import process_page
 
 logger = logging.getLogger(__name__)
@@ -63,6 +64,7 @@ Image.MAX_IMAGE_PIXELS = settings.max_image_pixels
         401: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
         500: {"model": ErrorResponse},
+        503: {"model": ErrorResponse},
     },
 )
 async def ocr_page(
@@ -212,6 +214,12 @@ async def ocr_page(
 
     try:
         result = await run_in_threadpool(process_page, pil_image)
+    except ModelLoadError:
+        logger.exception("OCR models unavailable for uid=%s", uid)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="OCR models are unavailable. Please try again later.",
+        )
     except Exception:
         logger.exception("OCR pipeline failed for uid=%s", uid)
         raise HTTPException(

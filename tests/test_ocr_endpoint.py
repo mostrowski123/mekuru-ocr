@@ -81,7 +81,7 @@ class TestHealthEndpoint:
             settings.load_models_on_startup = original_load_models
 
         assert response.status_code == 200
-        assert response.json() == {"status": "ok"}
+        assert response.json() == {"status": "ok", "models_loaded": False}
 
 
 class TestOcrEndpoint:
@@ -276,6 +276,34 @@ class TestOcrEndpoint:
 
         assert response.status_code == 500
         assert "failed" in response.json()["detail"].lower()
+
+    def test_model_load_failure_returns_503(self):
+        """A failed lazy model load returns 503, not a generic 500."""
+        from app.config import settings
+        from app.middleware.firebase_auth import verify_firebase_token
+        from app.services.models import ModelLoadError
+
+        app.dependency_overrides[verify_firebase_token] = _mock_firebase_token
+        original_load_models = settings.load_models_on_startup
+        settings.load_models_on_startup = False
+
+        try:
+            with patch(
+                "app.routers.ocr.process_page",
+                side_effect=ModelLoadError("weights missing"),
+            ):
+                with TestClient(app) as c:
+                    image_bytes = _create_test_image_bytes()
+                    response = c.post(
+                        "/ocr",
+                        files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                    )
+        finally:
+            settings.load_models_on_startup = original_load_models
+            app.dependency_overrides.clear()
+
+        assert response.status_code == 503
+        assert "unavailable" in response.json()["detail"].lower()
 
     def test_health_responds_while_ocr_in_flight(self):
         """A long-running OCR request must not block the event loop (/health)."""

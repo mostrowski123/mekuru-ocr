@@ -71,7 +71,7 @@ async def shutdown_unload_models() -> None:
 @app.get("/health", response_model=HealthResponse)
 async def health() -> HealthResponse:
     """Health check endpoint (no authentication required)."""
-    return HealthResponse(status="ok")
+    return HealthResponse(status="ok", models_loaded=ModelHolder.get().is_loaded)
 
 
 app.include_router(ocr_router)

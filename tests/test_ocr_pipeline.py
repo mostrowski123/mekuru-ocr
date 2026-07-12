@@ -222,15 +222,31 @@ class TestProcessPage:
         assert len(result.blocks) == 2
 
     @patch("app.services.ocr_pipeline.ModelHolder")
-    def test_models_not_loaded_raises(self, mock_holder_cls):
-        """RuntimeError if models haven't been loaded."""
+    def test_lazy_load_invoked_before_inference(self, mock_holder_cls):
+        """process_page loads the models on demand instead of failing."""
         holder = MagicMock()
-        holder.is_loaded = False
+        mock_holder_cls.get.return_value = holder
+
+        result_obj = MagicMock()
+        result_obj.blk_list = []
+        holder.text_detector.return_value = result_obj
+
+        process_page(_make_test_image())
+
+        holder.ensure_loaded.assert_called_once_with()
+
+    @patch("app.services.ocr_pipeline.ModelHolder")
+    def test_model_load_failure_propagates(self, mock_holder_cls):
+        """A failed lazy load surfaces as ModelLoadError."""
+        from app.services.models import ModelLoadError
+
+        holder = MagicMock()
+        holder.ensure_loaded.side_effect = ModelLoadError("weights missing")
         mock_holder_cls.get.return_value = holder
 
         import pytest
 
-        with pytest.raises(RuntimeError, match="Models not loaded"):
+        with pytest.raises(ModelLoadError, match="weights missing"):
             process_page(_make_test_image())
 
     @patch("app.services.ocr_pipeline.ModelHolder")

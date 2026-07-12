@@ -37,6 +37,7 @@ class OcrPageResponse(BaseModel):
 
 class HealthResponse(BaseModel):
     status: str = "ok"
+    models_loaded: bool = True
 
 
 class ErrorResponse(BaseModel):

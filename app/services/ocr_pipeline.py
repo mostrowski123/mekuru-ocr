@@ -29,8 +29,7 @@ ANCHOR_WINDOW = 2
 def process_page(image: Image.Image) -> OcrPageResponse:
     """Run OCR on one page and return mokuro-compatible block data."""
     holder = ModelHolder.get()
-    if not holder.is_loaded:
-        raise RuntimeError("Models not loaded. Call ModelHolder.get().load() first.")
+    holder.ensure_loaded()
 
     with _inference_lock:
         return _process_page_locked(holder, image)
