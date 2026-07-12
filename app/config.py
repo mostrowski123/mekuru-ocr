@@ -21,10 +21,7 @@ def _env_optional_str(name: str) -> str | None:
 class Settings:
     """Server settings from environment variables with sensible defaults."""
 
-    # Authorization
-    firebase_credentials_path: str = os.getenv(
-        "GOOGLE_APPLICATION_CREDENTIALS", "firebase-service-account.json"
-    )
+    # Authorization (Firebase reads GOOGLE_APPLICATION_CREDENTIALS itself)
     auth_api_key: str | None = _env_optional_str("AUTH_API_KEY")
     auth_api_key_uid: str = os.getenv("AUTH_API_KEY_UID", "api-key-user")
 

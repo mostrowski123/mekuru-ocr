@@ -7,8 +7,8 @@ needed by the OCR server.
 import os
 import stat
 import shutil
-import site
 import subprocess
+import sysconfig
 import urllib.request
 from pathlib import Path
 
@@ -37,7 +37,9 @@ def remove_tree(path: Path):
 
 
 def install_comic_text_detector():
-    site_packages = Path(site.getsitepackages()[0])
+    # sysconfig purelib is the actual site-packages dir on every platform;
+    # site.getsitepackages()[0] is the venv root on Windows.
+    site_packages = Path(sysconfig.get_paths()["purelib"])
     dest = site_packages / "comic_text_detector"
 
     if dest.exists():

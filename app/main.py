@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import request_validation_exception_handler
@@ -20,11 +21,38 @@ logging.basicConfig(
 
 logger = logging.getLogger(__name__)
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Load ML models once at startup and release them on shutdown."""
+    if settings.auth_api_key is not None:
+        logger.info("Authorization mode: static bearer key (AUTH_API_KEY).")
+    else:
+        logger.info("Authorization mode: Firebase ID tokens.")
+
+    if settings.load_models_on_startup:
+        logger.info("Loading ML models...")
+        holder = ModelHolder.get()
+        holder.load()
+        logger.info("All models loaded and ready.")
+    else:
+        logger.info(
+            "Skipping model load at startup (LOAD_MODELS_ON_STARTUP=false); "
+            "models will lazy-load on the first OCR request."
+        )
+
+    yield
+
+    if settings.load_models_on_startup:
+        ModelHolder.get().unload()
+        logger.info("Models unloaded.")
+
+
 app = FastAPI(
     title="Mekuru OCR Server",
     description="Manga OCR server using manga-ocr and comic-text-detector. "
     "Returns mokuro-compatible text block data for each manga page.",
     version="0.1.0",
+    lifespan=lifespan,
 )
 
 
@@ -40,32 +68,6 @@ async def validation_exception_handler(
         exc.errors(),
     )
     return await request_validation_exception_handler(request, exc)
-
-
-@app.on_event("startup")
-async def startup_load_models() -> None:
-    """Load ML models into memory once at server startup."""
-    if settings.auth_api_key is not None:
-        logger.info("Authorization mode: static bearer key (AUTH_API_KEY).")
-    else:
-        logger.info("Authorization mode: Firebase ID tokens.")
-
-    if not settings.load_models_on_startup:
-        logger.info("Skipping model load at startup (LOAD_MODELS_ON_STARTUP=false).")
-        return
-    logger.info("Loading ML models...")
-    holder = ModelHolder.get()
-    holder.load()
-    logger.info("All models loaded and ready.")
-
-
-@app.on_event("shutdown")
-async def shutdown_unload_models() -> None:
-    """Release ML models on shutdown."""
-    if not settings.load_models_on_startup:
-        return
-    ModelHolder.get().unload()
-    logger.info("Models unloaded.")
 
 
 @app.get("/health", response_model=HealthResponse)
