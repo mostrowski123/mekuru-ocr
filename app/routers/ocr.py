@@ -9,6 +9,7 @@ from email.parser import BytesParser
 from email.policy import default as default_email_policy
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.concurrency import run_in_threadpool
 from PIL import Image
 
 from app.config import settings
@@ -99,10 +100,12 @@ async def ocr_page(
 
         if job_id is not None and page_index is not None:
             try:
-                get_billing_service().validate_active_ocr_job(
-                    uid=uid,
-                    job_id=job_id,
-                    page_index=page_index,
+                await run_in_threadpool(
+                    lambda: get_billing_service().validate_active_ocr_job(
+                        uid=uid,
+                        job_id=job_id,
+                        page_index=page_index,
+                    )
                 )
             except BillingHttpError as exc:
                 raise HTTPException(status_code=exc.status_code, detail=exc.detail)
@@ -208,7 +211,7 @@ async def ocr_page(
         )
 
     try:
-        result = process_page(pil_image)
+        result = await run_in_threadpool(process_page, pil_image)
     except Exception:
         logger.exception("OCR pipeline failed for uid=%s", uid)
         raise HTTPException(
@@ -228,10 +231,12 @@ async def ocr_page(
 
     if not uses_api_key_auth and job_id is not None and page_index is not None:
         try:
-            get_billing_service().mark_ocr_page_completed(
-                uid=uid,
-                job_id=job_id,
-                page_index=page_index,
+            await run_in_threadpool(
+                lambda: get_billing_service().mark_ocr_page_completed(
+                    uid=uid,
+                    job_id=job_id,
+                    page_index=page_index,
+                )
             )
         except BillingHttpError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.detail)

@@ -1,6 +1,8 @@
 """Integration tests for the /ocr endpoint using FastAPI TestClient."""
 
 import io
+import threading
+import time
 from unittest.mock import Mock, patch
 
 import numpy as np
@@ -274,6 +276,48 @@ class TestOcrEndpoint:
 
         assert response.status_code == 500
         assert "failed" in response.json()["detail"].lower()
+
+    def test_health_responds_while_ocr_in_flight(self):
+        """A long-running OCR request must not block the event loop (/health)."""
+        from app.config import settings
+        from app.middleware.firebase_auth import verify_firebase_token
+
+        app.dependency_overrides[verify_firebase_token] = _mock_firebase_token
+        original_load_models = settings.load_models_on_startup
+        settings.load_models_on_startup = False
+
+        def slow_process_page(image):
+            time.sleep(1.0)
+            return _mock_process_page(image)
+
+        try:
+            with patch("app.routers.ocr.process_page", side_effect=slow_process_page):
+                with TestClient(app) as c:
+                    image_bytes = _create_test_image_bytes()
+                    ocr_result = {}
+
+                    def do_ocr():
+                        ocr_result["response"] = c.post(
+                            "/ocr",
+                            files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                        )
+
+                    ocr_thread = threading.Thread(target=do_ocr)
+                    ocr_thread.start()
+                    time.sleep(0.3)  # let the OCR request reach process_page
+
+                    start = time.monotonic()
+                    health_response = c.get("/health")
+                    elapsed = time.monotonic() - start
+
+                    ocr_thread.join(timeout=10)
+        finally:
+            settings.load_models_on_startup = original_load_models
+            app.dependency_overrides.clear()
+
+        assert health_response.status_code == 200
+        assert elapsed < 0.5, f"/health blocked for {elapsed:.2f}s during OCR"
+        assert ocr_result["response"].status_code == 200
 
     def test_billing_job_marks_completed_when_job_metadata_present(self, client):
         """Job metadata triggers Firestore-backed validation and completion tracking."""

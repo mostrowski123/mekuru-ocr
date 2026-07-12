@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 import cv2
@@ -13,6 +14,10 @@ from app.schemas import OcrPageResponse, OcrTextBlock
 from app.services.models import ModelHolder
 
 logger = logging.getLogger(__name__)
+
+# process_page may run on worker threads; the models are not safe to share
+# across concurrent inference calls, so serialize page processing.
+_inference_lock = threading.Lock()
 
 # Match mokuro's OCR defaults.
 TEXT_HEIGHT = 64
@@ -27,6 +32,11 @@ def process_page(image: Image.Image) -> OcrPageResponse:
     if not holder.is_loaded:
         raise RuntimeError("Models not loaded. Call ModelHolder.get().load() first.")
 
+    with _inference_lock:
+        return _process_page_locked(holder, image)
+
+
+def _process_page_locked(holder: ModelHolder, image: Image.Image) -> OcrPageResponse:
     img_width, img_height = image.size
     img_array = np.array(image)
 
