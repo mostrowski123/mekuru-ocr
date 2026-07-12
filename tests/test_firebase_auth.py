@@ -130,3 +130,20 @@ class TestVerifyFirebaseToken:
 
         assert exc_info.value.status_code == 401
         assert "api key" in exc_info.value.detail.lower()
+
+    def test_non_ascii_api_key_rejected_with_401(self):
+        """Non-ASCII bearer tokens must 401, not crash compare_digest."""
+        settings.auth_api_key = "shared-secret"
+
+        with pytest.raises(HTTPException) as exc_info:
+            verify_firebase_token(FakeCredentials("シークレット"))
+
+        assert exc_info.value.status_code == 401
+
+    def test_non_ascii_configured_key_matches(self):
+        """A non-ASCII configured key still authenticates its exact match."""
+        settings.auth_api_key = "秘密のキー"
+
+        result = verify_firebase_token(FakeCredentials("秘密のキー"))
+
+        assert result["auth_provider"] == "api_key"

@@ -39,7 +39,11 @@ def _verify_api_key(
             detail="Server authentication is misconfigured.",
         )
 
-    if not secrets.compare_digest(token, expected_key):
+    # Compare as bytes: compare_digest raises TypeError on non-ASCII str,
+    # which would turn a bad token into a 500 instead of a 401.
+    if not secrets.compare_digest(
+        token.encode("utf-8"), expected_key.encode("utf-8")
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid API key.",
