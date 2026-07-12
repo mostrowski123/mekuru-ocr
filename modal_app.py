@@ -26,11 +26,13 @@ image = (
         "torchvision",
         index_url="https://download.pytorch.org/whl/cu126",
     )
+    # Keep these pins in sync with requirements.txt — dependabot only
+    # updates requirements.txt and cannot see the copies here.
     .pip_install(
         "fastapi==0.121.2",
         "uvicorn[standard]==0.34.0",
         "starlette==0.49.1",
-        "python-multipart==0.0.22",
+        "python-multipart==0.0.26",
         "manga-ocr==0.1.13",
         "firebase-admin==6.6.0",
         "requests>=2.31.0",
