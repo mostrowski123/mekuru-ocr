@@ -3,7 +3,7 @@
 import io
 import threading
 import time
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import numpy as np
 import pytest
@@ -379,6 +379,35 @@ class TestOcrEndpoint:
             job_id="job-123",
             page_index=0,
         )
+
+    def test_billing_completion_skipped_when_client_disconnected(self, client):
+        """Pages abandoned by the client are not marked as delivered."""
+        from app.config import settings
+
+        image_bytes = _create_test_image_bytes()
+        billing_service = Mock()
+        original_billing_enforced = settings.billing_enforced
+        settings.billing_enforced = False
+        try:
+            with patch(
+                "app.routers.ocr.get_billing_service",
+                return_value=billing_service,
+            ):
+                with patch(
+                    "starlette.requests.Request.is_disconnected",
+                    new=AsyncMock(return_value=True),
+                ):
+                    response = client.post(
+                        "/ocr",
+                        files={"image": ("test.jpg", image_bytes, "image/jpeg")},
+                        data={"job_id": "job-123", "page_index": "0"},
+                    )
+        finally:
+            settings.billing_enforced = original_billing_enforced
+
+        assert response.status_code == 200
+        billing_service.validate_active_ocr_job.assert_called_once()
+        billing_service.mark_ocr_page_completed.assert_not_called()
 
     def test_billing_enforced_requires_job_metadata(self, client):
         """When billing is enforced, job metadata is mandatory."""

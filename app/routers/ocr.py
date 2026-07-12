@@ -238,16 +238,26 @@ async def ocr_page(
     )
 
     if not uses_api_key_auth and job_id is not None and page_index is not None:
-        try:
-            await run_in_threadpool(
-                lambda: get_billing_service().mark_ocr_page_completed(
-                    uid=uid,
-                    job_id=job_id,
-                    page_index=page_index,
-                )
+        if await request.is_disconnected():
+            # The client gave up (e.g. hit its timeout during a cold start).
+            # Don't count the page as delivered; the retry will mark it.
+            logger.warning(
+                "Client disconnected before completion mark: uid=%s job_id=%s page_index=%d",
+                uid,
+                job_id,
+                page_index,
             )
-        except BillingHttpError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.detail)
+        else:
+            try:
+                await run_in_threadpool(
+                    lambda: get_billing_service().mark_ocr_page_completed(
+                        uid=uid,
+                        job_id=job_id,
+                        page_index=page_index,
+                    )
+                )
+            except BillingHttpError as exc:
+                raise HTTPException(status_code=exc.status_code, detail=exc.detail)
 
     return result
 
