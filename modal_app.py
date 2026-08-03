@@ -34,6 +34,9 @@ image = (
         "starlette==0.49.1",
         "python-multipart==0.0.26",
         "manga-ocr==0.1.13",
+        # manga-ocr 0.1.13 can't load its tokenizer under transformers v5
+        # (kha-white/manga-ocr-base ships no tokenizer.json) — stay on v4.
+        "transformers<5",
         "firebase-admin==6.6.0",
         "requests>=2.31.0",
         "Pillow>=10.0.0",
