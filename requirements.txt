@@ -1,15 +1,15 @@
 # Web framework
 # NOTE: modal_app.py duplicates these pins for the Modal image — keep both in sync.
-fastapi==0.121.2
+fastapi==0.141.1
 uvicorn[standard]==0.34.0
-starlette==0.49.1
-python-multipart==0.0.26
+starlette==1.3.1
+python-multipart==0.0.31
 
 # ML models
-manga-ocr==0.1.13
-# manga-ocr 0.1.13 can't load its tokenizer under transformers v5
-# (kha-white/manga-ocr-base ships no tokenizer.json) — stay on v4.
-transformers<5
+manga-ocr==0.1.16
+# transformers is a transitive dep of manga-ocr but unpinned upstream — pin it
+# exactly so a cache-busted image rebuild can't silently pick up a breaking release.
+transformers==5.14.1
 # comic-text-detector is not on PyPI; installed from GitHub in Dockerfile/modal_app.py
 pyclipper
 shapely

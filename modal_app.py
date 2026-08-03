@@ -29,14 +29,14 @@ image = (
     # Keep these pins in sync with requirements.txt — dependabot only
     # updates requirements.txt and cannot see the copies here.
     .pip_install(
-        "fastapi==0.121.2",
+        "fastapi==0.141.1",
         "uvicorn[standard]==0.34.0",
-        "starlette==0.49.1",
-        "python-multipart==0.0.26",
-        "manga-ocr==0.1.13",
-        # manga-ocr 0.1.13 can't load its tokenizer under transformers v5
-        # (kha-white/manga-ocr-base ships no tokenizer.json) — stay on v4.
-        "transformers<5",
+        "starlette==1.3.1",
+        "python-multipart==0.0.31",
+        "manga-ocr==0.1.16",
+        # transformers is a transitive dep of manga-ocr but unpinned upstream — pin it
+        # exactly so a cache-busted image rebuild can't silently pick up a breaking release.
+        "transformers==5.14.1",
         "firebase-admin==6.6.0",
         "requests>=2.31.0",
         "Pillow>=10.0.0",

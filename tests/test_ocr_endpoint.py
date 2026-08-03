@@ -206,8 +206,8 @@ class TestOcrEndpoint:
         assert response.status_code == 422
         assert "decode" in response.json()["detail"].lower()
 
-    def test_missing_auth_returns_403(self):
-        """Request without auth header returns 403 (FastAPI HTTPBearer default)."""
+    def test_missing_auth_returns_401(self):
+        """Request without auth header returns 401 (FastAPI HTTPBearer default since 0.125)."""
         from app.config import settings
 
         image_bytes = _create_test_image_bytes()
@@ -222,7 +222,7 @@ class TestOcrEndpoint:
         finally:
             settings.load_models_on_startup = original_load_models
 
-        assert response.status_code == 403
+        assert response.status_code == 401
 
     def test_static_api_key_auth(self):
         """A configured AUTH_API_KEY authorizes requests without Firebase."""
